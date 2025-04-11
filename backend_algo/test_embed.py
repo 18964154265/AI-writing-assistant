@@ -1,20 +1,19 @@
 import requests
 import numpy as np
+import extract as ext
 
-URL = "http://[HOST]:[PORT]/v1/embeddings"
+URL = "http://10.176.64.152:11435/v1/embeddings"
+
 MODEL = "bge-m3"
+folder_path = "../pdfs"
 
-sentences = [
-    "What is the capital of France?",
-    "The capital of Brazil is Brasilia.",
-    "The capital of France is Paris.",
-    "Horses and cows are both animals",
-]
+sentences = ext.extract_pdf(folder_path)
 
-response = requests.post(URL, json={
-    "model": MODEL,
-    "input": sentences,
-}).json()  # 将input中的每条文本转换为向量
+for sentence in sentences:
+    response = requests.post(URL, json={
+        "model": MODEL,
+        "input": sentence,
+    }).json()  # 将input中的每条文本转换为向量
 
 for data in response["data"]:
     print(len(data["embedding"]))  # embedding是第i条文本的向量，这里打印向量维度

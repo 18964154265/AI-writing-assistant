@@ -1,9 +1,10 @@
 from datetime import datetime, timedelta, timezone
-from typing import Annotated
+from typing import Annotated, Dict, List
 import requests
 
+import os
 import jwt
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, status, Request
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jwt.exceptions import InvalidTokenError
 from pydantic import BaseModel
@@ -13,8 +14,10 @@ from sqlalchemy.orm import Session
 import crud, models, schemas
 from database import SessionLocal, engine
 from security import verify_password
+from fastapi.responses import StreamingResponse
+import json
 
-
+from fastapi.middleware.cors import CORSMiddleware
 
 # to get a string like this run:
 # openssl rand -hex 32
@@ -34,11 +37,27 @@ class Token(BaseModel):
 class TokenData(BaseModel):
     username: str | None = None
 
+class Message(BaseModel):
+    role: str
+    content: str
+
+class FeedbackRequest(BaseModel):
+    messages: List[Message]
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 
 app = FastAPI()
+for route in app.routes:
+    print(route.path)
 
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # Dependency
 def get_session():
@@ -183,12 +202,36 @@ async def upload_paper(req: PaperUploadRequest):
         if response.status_code != 200:
             raise HTTPException(status_code=400, detail="下载失败，可能 arXiv ID 错误")
 
-        file_path = f"./{req.title}.pdf"
+        # 获取 backend 上一级目录（项目根目录）
+        project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+        # 拼接 pdfs 路径
+        pdfs_dir = os.path.join(project_root, "pdfs")
+        os.makedirs(pdfs_dir, exist_ok=True)
+
+        # 保存文件到 pdfs 目录
+        file_path = os.path.join(pdfs_dir, f"{req.title}.pdf")
         with open(file_path, "wb") as f:
             f.write(response.content)
 
         print(f"论文已保存到 {file_path}")
-        return {"message": "论文上传成功！"}
+        return {
+            "message": "论文上传成功！",
+            "file_path": file_path
+        }
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"上传失败: {str(e)}")
+
+@app.post("/feedback/stream")
+async def proxy_qwen_stream(request: FeedbackRequest):
+    payload = request.dict()
+
+    def stream_generator():
+        with requests.post("http://127.0.0.1:8001/chat/stream", json=payload, stream=True, timeout=100) as resp:
+            for line in resp.iter_lines():
+                if line:
+                    yield line + b"\n"
+                    print(f"Received line: {line}")
+    headers = {"Content-Type": "text/event-stream"}
+    return StreamingResponse(stream_generator(), media_type="text/event-stream", headers=headers)
