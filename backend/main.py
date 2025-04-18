@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from typing import Annotated, Dict, List
+from typing import Annotated, Dict, List, Optional
 import requests
 
 import os
@@ -18,6 +18,9 @@ from fastapi.responses import StreamingResponse
 import json
 
 from fastapi.middleware.cors import CORSMiddleware
+from routers import upload, history, apply_collection
+
+import chromadb
 
 # to get a string like this run:
 # openssl rand -hex 32
@@ -43,6 +46,7 @@ class Message(BaseModel):
 
 class FeedbackRequest(BaseModel):
     messages: List[Message]
+    collection:Optional[str] = None
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 
@@ -117,6 +121,12 @@ async def get_current_active_user(
     if not current_user.is_active:
         raise HTTPException(status_code=400, detail="Inactive user")
     return current_user
+
+@app.get("/collections")
+async def list_collections():
+    client = chromadb.HttpClient(host="localhost", port=8002)
+    collections = client.list_collections()
+    return [collection.name for collection in collections]
 
 
 @app.post("/token")
@@ -235,3 +245,7 @@ async def proxy_qwen_stream(request: FeedbackRequest):
                     print(f"Received line: {line}")
     headers = {"Content-Type": "text/event-stream"}
     return StreamingResponse(stream_generator(), media_type="text/event-stream", headers=headers)
+
+app.include_router(upload.router)
+app.include_router(history.router)
+app.include_router(apply_collection.router)

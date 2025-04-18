@@ -39,13 +39,6 @@ function change(key: string, keyPath: string[]) {
       <span>添加用户</span>
     </el-menu-item>
 
-    <el-menu-item index="/index/essays">
-      <el-icon>
-        <document/>
-      </el-icon>
-      <span>论文</span>
-    </el-menu-item>
-
     <el-menu-item index="/index/aiHelper">
       <el-icon>
         <document/>

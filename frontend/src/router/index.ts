@@ -7,7 +7,6 @@ import CheckUserInfo from "@/components/CheckUserInfo.vue";
 import Profile from "@/components/Profile.vue";
 import AddUser from "@/components/AddUser.vue";
 import Register from "@/pages/Register.vue";
-import Essays from "@/components/Essays.vue";
 import AIHelper from "@/components/AIHelper.vue";
 
 const routes = [
@@ -44,10 +43,6 @@ const routes = [
             {
                 path: 'addUser',
                 component: AddUser,
-            },
-            {
-                path: 'essays',
-                component: Essays,
             },
             {
                 path: 'aiHelper',

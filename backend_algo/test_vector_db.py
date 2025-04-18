@@ -11,7 +11,7 @@ openai_ef = embedding_functions.OpenAIEmbeddingFunction(
 client = chromadb.HttpClient(host='localhost', port=8002)
 
 # 创建collection，指定embedding_function
-collection = client.create_collection(name="my_collection", embedding_function=openai_ef)
+collection = client.get_or_create_collection(name="my_collection", embedding_function=openai_ef)
 
 # 插入数据
 collection.add(ids=[

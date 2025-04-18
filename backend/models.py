@@ -12,59 +12,30 @@ class User(Base):
     first_name = Column(String(128))
     last_name = Column(String(128))
     hashed_password = Column(String(256))
-    essay_id = Column(Integer, ForeignKey('essays.id'), unique=True)
     is_active = Column(Boolean, default=True)
     is_superuser = Column(Boolean, default=False)
 
-    essay = relationship("Essay", back_populates="user")
+    essays = relationship("Essay", back_populates="user", cascade="all, delete-orphan")
+    histories = relationship("History", back_populates="user", cascade="all, delete-orphan")
 
 
-# Essay 表
+# Essay 表（论文表）
 class Essay(Base):
     __tablename__ = "essays"
 
     id = Column(Integer, primary_key=True)
-
-    abstract = relationship("Abstract", uselist=False, back_populates="essay", foreign_keys="[Abstract.id]")
-    content = relationship("Content", uselist=False, back_populates="essay", foreign_keys="[Content.id]")
-    reference = relationship("Reference", uselist=False, back_populates="essay", foreign_keys="[Reference.id]")
-    title = relationship("Title", uselist=False, back_populates="essay", foreign_keys="[Title.id]")
-
-    user = relationship("User", back_populates="essay")
-
-
-# 下面 4 个表都用 essay_id 作为主键+外键
-class Abstract(Base):
-    __tablename__ = "abstracts"
-
-    id = Column(Integer, ForeignKey("essays.id"), primary_key=True)
     text = Column(Text)
 
-    essay = relationship("Essay", back_populates="abstract", foreign_keys=[id])
+    user_id = Column(Integer, ForeignKey("users.id"))
+    user = relationship("User", back_populates="essays")
 
 
-class Content(Base):
-    __tablename__ = "contents"
+# History 表（历史记录表）
+class History(Base):
+    __tablename__ = "history"
 
-    id = Column(Integer, ForeignKey("essays.id"), primary_key=True)
-    text = Column(Text)
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    text = Column(Text)  # 历史记录内容，例如 AI 对话、提示词等
 
-    essay = relationship("Essay", back_populates="content", foreign_keys=[id])
-
-
-class Reference(Base):
-    __tablename__ = "references"
-
-    id = Column(Integer, ForeignKey("essays.id"), primary_key=True)
-    text = Column(Text)
-
-    essay = relationship("Essay", back_populates="reference", foreign_keys=[id])
-
-
-class Title(Base):
-    __tablename__ = "titles"
-
-    id = Column(Integer, ForeignKey("essays.id"), primary_key=True)
-    text = Column(Text)
-
-    essay = relationship("Essay", back_populates="title", foreign_keys=[id])
+    user_id = Column(Integer, ForeignKey("users.id"))
+    user = relationship("User", back_populates="histories")

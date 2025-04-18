@@ -1,7 +1,30 @@
 <template>
+
+  <!-- 新增搜索范围按钮 -->
+  <el-button type="success" icon="Search" @click="showCollectionDialog = true">
+    搜索范围
+  </el-button>
+
+  <!-- 搜索范围选择弹窗 -->
+  <el-dialog title="选择参考文献范围" v-model="showCollectionDialog" width="30%">
+    <el-select v-model="selectedCollection" placeholder="请选择文献集合">
+      <el-option
+          v-for="collection in collections"
+          :key="collection"
+          :label="collection"
+          :value="collection"
+      />
+    </el-select>
+    <template #footer>
+      <el-button @click="showCollectionDialog = false">取消</el-button>
+      <el-button type="primary" @click="applyCollection">确定</el-button>
+    </template>
+  </el-dialog>
+
   <el-container class="h-screen">
     <!-- 左侧导航栏 -->
     <el-aside width="250px" class="border-r px-4 py-2">
+      <div>
       <el-input placeholder="搜索文档标题" v-model="search" clearable size="small" class="mb-3" />
       <div v-for="(doc, index) in documents" :key="index" class="mb-1">
         <div class="font-bold text-blue-600 cursor-pointer" @click="toggleChapters(index)">
@@ -13,7 +36,49 @@
           </div>
         </div>
       </div>
+      </div>
+      <!--下半-->
+      <div class="flex gap-2 mt-4">
+        <el-button type="primary" icon="Upload" @click="uploadDialogVisible=true" plain block>
+          上传论文
+        </el-button>
+        <el-button type="info" @click="saveConversation" plain block>
+          新对话
+        </el-button>
+      </div>
+
+      <div class="mt-6">
+        <div class="text-sm font-bold mb-2">历史对话</div>
+        <div
+            v-for="item in historyList"
+            :key="item.id"
+            class="cursor-pointer text-gray-700 hover:text-blue-600 mb-1"
+            @click="loadHistory(item.id)"
+        >
+          {{ item.preview }}
+        </div>
+      </div>
+
+
     </el-aside>
+
+    <!--弹窗-->
+    <el-dialog title="上传论文" v-model="uploadDialogVisible" width="30%">
+      <el-upload
+          class="upload-demo"
+          drag
+          action="#"
+          :http-request="customUpload"
+          multiple
+      >
+        <i class="el-icon-upload"></i>
+        <div class="el-upload__text">将文件拖拽到此处，或 <em>点击上传</em></div>
+        <div class="el-upload__tip" slot="tip">支持 PDF/Word/文本文件</div>
+      </el-upload>
+      <template #footer>
+        <el-button @click="uploadDialogVisible = false">取消</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 右侧主区域 -->
     <el-main class="p-6 overflow-auto">
@@ -30,12 +95,17 @@
         <div class="text-gray-500 text-sm mb-2">章节标题</div>
         <el-input v-model="section.title" placeholder="章节标题" class="mb-2" />
 
+       <!--章节内容-->
         <div
             class="border rounded p-2 min-h-[100px]"
             contenteditable="true"
-            @input="onContentInput($event, index)"
+            :ref="el => contentRefs[index] = el"
+            @compositionstart="onCompositionStart"
+            @compositionend="(e) => onCompositionEnd(e, index)"
+            @input="(e) => onContentInput(e, index)"
             :innerHTML="section.renderedContent"
         ></div>
+
 
         <div class="text-right mt-2">
           <el-button type="primary" plain size="small" @click="sendFeedback(index)" :loading="section.generating">反馈</el-button>
@@ -48,14 +118,153 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Document, Packer, Paragraph, HeadingLevel, TextRun } from 'docx'
 import { saveAs } from 'file-saver'
+import axios from 'axios'
+
+
+
+let isComposing = false
+
+const onCompositionStart = () => {
+  isComposing = true
+}
+
+const onCompositionEnd = (e, index) => {
+  isComposing = false
+  onContentInput(e, index)
+}
+
 
 const search = ref('')
 const docTitle = ref('')
 const sections = ref([{ title: '', content: '', renderedContent: '', generating: false }])
+const uploadDialogVisible = ref(false)
+
+//应用collection
+const applyCollection = async () => {
+  if (!selectedCollection.value) {
+    ElMessage.warning('请先选择文献集合');
+    return;
+  }
+
+  try {
+    const response = await axios.post('/api/apply_collection', {
+      collection: selectedCollection.value
+    });
+
+    ElMessage.success('集合应用成功');
+    showCollectionDialog.value = false;
+
+    // 可选：触发事件（如果你定义了 emits）
+    // emit('collection-changed', selectedCollection.value);
+  } catch (error) {
+    ElMessage.error('应用集合失败: ' + (error.response?.data?.detail || error.message));
+    console.error('Error applying collection:', error);
+  }
+};
+
+
+//选择collection
+const showCollectionDialog = ref(false)
+const collections = ref([])
+const selectedCollection = ref('')
+
+const fetchCollections = async () => {
+  try {
+    const res = await axios.get('/api/collections')
+    collections.value = res.data
+  } catch (e) {
+    ElMessage.error('获取文献集合失败')
+  }
+}
+fetchCollections()
+//显示当前激活collection
+onMounted(async () => {
+  await fetchCollections()
+
+  try {
+    const res = await axios.get('/api/get_current_collection')
+    selectedCollection.value = res.data.current_collection
+  } catch (e) {
+    console.warn('无当前活跃 collection')
+  }
+})
+
+
+const historyList = ref([])
+//加载历史记录
+const fetchHistories = async () => {
+  try {
+    const res = await axios.get(`/api/history/list?essay_id=${essayId.value}`)
+    historyList.value = res.data.map(item => ({
+      id: item.id,
+      preview: item.text.slice(0, 20) + '...',
+      text: item.text,
+    }))
+  } catch (e) {
+    console.error('获取历史记录失败', e)
+  }
+}
+
+const loadHistory = async (id) => {
+  const history = historyList.value.find(h => h.id === id)
+  if (!history) return
+
+  const blocks = history.text.split(/\n{2,}/)
+  sections.value = blocks.map(block => {
+    const [title, ...rest] = block.split('\n')
+    return {
+      title,
+      content: '',
+      renderedContent: rest.join('\n'),
+      generating: false,
+    }
+  })
+}
+
+//保存对话
+const essayId = ref(1) // 当前编辑的论文 ID，需动态设置
+
+
+const saveConversation = async () => {
+  const combinedText = sections.value.map(
+      section => `${section.title}\n${stripHTML(section.renderedContent || '')}`
+  ).join('\n\n')
+
+  try {
+    // 1. 保存 AI 生成的文本到 essay 表
+    const essayRes = await axios.post('/api/essay/', {
+      text: combinedText,
+
+    })
+    const newEssayId = essayRes.data.id
+
+    // 2. 保存用户输入到 history 表（可根据需要换成更具体的用户原始输入）
+    await axios.post('/api/history/', {
+      essay_id: newEssayId,
+      text: combinedText,
+    })
+
+    ElMessage.success('新对话已保存')
+
+    // 3. 更新当前 essayId
+    essayId.value = newEssayId
+
+    // 4. 清空输入框
+    sections.value = [{ title: '', content: '', renderedContent: '', generating: false }]
+
+    // 5. 重新加载历史记录
+    fetchHistories()
+  } catch (e) {
+    console.error(e)
+    ElMessage.error('保存失败')
+  }
+}
+
+
 
 const documents = ref([
   {
@@ -73,9 +282,26 @@ const addSection = () => {
   sections.value.push({ title: '', content: '', renderedContent: '', generating: false })
 }
 
+//渲染输入内容
 const onContentInput = (e, index) => {
-  sections.value[index].renderedContent = e.target.innerHTML
+  if (isComposing) return
+
+  const div = e.target
+
+  // 👉 1. 记录光标位置
+  const caretPos = saveCaret(div)
+
+  // 👉 2. 克隆后去掉 AI span，再保存内容
+  const clone = div.cloneNode(true)
+  clone.querySelectorAll('span[ai]').forEach(span => span.remove())
+
+  sections.value[index].renderedContent = div.innerHTML
+  sections.value[index].content = clone.innerHTML
+
+  // 👉 3. 恢复光标
+  restoreCaret(div, caretPos)
 }
+
 
 const sendFeedback = async (index) => {
   const section = sections.value[index]
@@ -88,12 +314,24 @@ const sendFeedback = async (index) => {
   section.generating = true
 
   try {
-    const response = await fetch('/api/feedback/stream', {
+    // 1. 使用fetch代替axios，因为axios对SSE支持不好
+    const response = await fetch('/api/feedback/stream', {  // 注意没有尾随斜杠
       method: 'POST',
-      body: JSON.stringify({ messages }),
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messages: messages,
+        collection: selectedCollection.value || null
+      })
     })
 
+    // 2. 检查响应状态
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`)
+    }
+
+    // 3. 处理流式响应
     const reader = response.body.getReader()
     const decoder = new TextDecoder('utf-8')
     let result = ''
@@ -102,45 +340,104 @@ const sendFeedback = async (index) => {
       const { done, value } = await reader.read()
       if (done) break
 
-      const chunk = decoder.decode(value, { stream: true })
-      const lines = chunk.split('\n').filter(line => line.trim().startsWith('data: '))
+      const chunk = decoder.decode(value)
+      const lines = chunk.split('\n')
 
       for (const line of lines) {
-        const dataStr = line.replace('data: ', '')
-        if (dataStr === '[DONE]') continue
+        if (line.startsWith('data: ')) {
+          const dataStr = line.substring(6).trim()
+          if (dataStr === '[DONE]') continue
 
-        const data = JSON.parse(dataStr)
-        const token = data.choices?.[0]?.delta?.content || ''
-        await typewriterEffect(index, token)
-        result += token
+          try {
+            const data = JSON.parse(dataStr)
+            const token = data.choices?.[0]?.delta?.content || ''
+            if (token) {
+              await typewriterEffect(index, token)
+              result += token
+            }
+          } catch (e) {
+            console.error('解析错误:', e)
+          }
+        }
       }
     }
   } catch (e) {
-    console.error(e)
-    ElMessage.error('反馈请求失败')
+    console.error('请求失败:', e)
+    ElMessage.error(`反馈请求失败: ${e.message}`)
   } finally {
-    sections.value[index].generating = false
+    section.generating = false
   }
 }
 
+const contentRefs = reactive([])
+
+//防止光标移到开头
+// 保存光标位置
+const saveCaret = (el) => {
+  const selection = window.getSelection()
+  if (!selection || selection.rangeCount === 0) return null
+
+  const range = selection.getRangeAt(0)
+  const preSelectionRange = range.cloneRange()
+  preSelectionRange.selectNodeContents(el)
+  preSelectionRange.setEnd(range.startContainer, range.startOffset)
+
+  const start = preSelectionRange.toString().length
+  return start
+}
+
+// 恢复光标位置
+const restoreCaret = (el, pos) => {
+  const selection = window.getSelection()
+  if (!selection) return
+
+  const range = document.createRange()
+  let charIndex = 0, nodeStack = [el], node, foundStart = false
+
+  while ((node = nodeStack.pop()) && !foundStart) {
+    if (node.nodeType === 3) {
+      const nextCharIndex = charIndex + node.length
+      if (!foundStart && pos >= charIndex && pos <= nextCharIndex) {
+        range.setStart(node, pos - charIndex)
+        range.collapse(true)
+        foundStart = true
+      }
+      charIndex = nextCharIndex
+    } else {
+      let i = node.childNodes.length
+      while (i--) {
+        nodeStack.push(node.childNodes[i])
+      }
+    }
+  }
+
+  if (foundStart) {
+    selection.removeAllRanges()
+    selection.addRange(range)
+  }
+}
+
+
+//打字特效
 const typewriterEffect = async (index, text) => {
   const section = sections.value[index]
+  const div = contentRefs[index]
+
   const container = document.createElement('span')
   container.style.color = 'blue'
   container.contentEditable = 'true'
+  container.setAttribute('ai', 'true')
 
-  // 插入到结尾
-  const div = document.querySelectorAll('[contenteditable="true"]')[index]
   div.appendChild(container)
 
   for (let i = 0; i < text.length; i++) {
     container.innerHTML += text[i]
-    await new Promise(resolve => setTimeout(resolve, 20)) // 打字机延迟
+    await new Promise(resolve => setTimeout(resolve, 20))
   }
 
-  // 更新 renderedContent 用于导出
   section.renderedContent = div.innerHTML
 }
+
 
 const stripHTML = (html) => {
   const div = document.createElement('div')
@@ -181,6 +478,32 @@ const exportDoc = async () => {
     ElMessage.error("导出失败，请查看控制台")
   }
 }
+
+//上传函数
+const customUpload = async (options) => {
+  const formData = new FormData()
+  formData.append('file', options.file)
+
+  try {
+    const response = await axios.post('/api/upload/', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data'
+      }
+    })
+    ElMessage.success(`上传成功：${response.data.message}`)
+    uploadDialogVisible.value = false
+  } catch (error) {
+    ElMessage.error('上传失败，请重试')
+    if (error.response) {
+      console.error('服务器响应错误：', error.response.data)
+    } else if (error.request) {
+      console.error('没有收到服务器响应：', error.request)
+    } else {
+      console.error('请求出错：', error.message)
+    }
+  }
+}
+
 </script>
 
 <style scoped>

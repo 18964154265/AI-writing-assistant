@@ -21,9 +21,3 @@ print()
 
 embeddings = [np.array(data["embedding"]) for data in response["data"]]
 
-for i in range(0, 1):
-    for j in range(1, 4):
-        print(sentences[i])
-        print(sentences[j])
-        print('distance:', np.sum((embeddings[i] - embeddings[j])**2))
-        print()
