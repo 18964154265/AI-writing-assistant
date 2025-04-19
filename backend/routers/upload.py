@@ -1,9 +1,10 @@
+from fastapi import UploadFile, File, Form, HTTPException
+from chroma_client import get_current_collection
+import uuid
 import fitz  # PyMuPDF
-import requests
-from fastapi import APIRouter, UploadFile, File, HTTPException
-import traceback
 from typing import List
-
+import traceback
+from fastapi import APIRouter
 import chromadb
 import chromadb.utils.embedding_functions as embedding_functions
 
@@ -23,11 +24,12 @@ def extract_text_from_pdf(file: UploadFile) -> str:
     try:
         doc = fitz.open(stream=file.file.read(), filetype="pdf")
         text = "\n".join([page.get_text() for page in doc])
+        print('提取成功')
         return text.strip()
     except Exception as e:
         raise RuntimeError(f"PDF 提取失败: {e}")
 
-# 文本切分（简单按段落或句子）
+# 简单分段
 def split_text(text: str, max_chunk_size: int = 500) -> List[str]:
     segments = []
     current = ""
@@ -40,52 +42,35 @@ def split_text(text: str, max_chunk_size: int = 500) -> List[str]:
             current += " " + line
     if current:
         segments.append(current.strip())
-    return [seg for seg in segments if seg.strip()]  # 去空段
-
-# 向量嵌入请求
-def get_embeddings(chunks: List[str]) -> List[List[float]]:
-    try:
-        response = requests.post(EMBEDDING_URL, json={
-            "model": MODEL,
-            "input": chunks
-        }, timeout=15)
-        response.raise_for_status()
-        data = response.json().get("data", [])
-        return [d["embedding"] for d in data]
-    except Exception as e:
-        raise RuntimeError(f"嵌入失败: {e}")
-
-# 嵌入写入 Chroma
-# 示例：你可以在这里调用你的 Chroma SDK 或自定义接口
-def store_to_chroma(embeddings: List[List[float]], metadatas: List[dict]):
-    print("[模拟] 写入 Chroma，数量：", len(embeddings))
-    client = chromadb.HttpClient(host="localhost", port=8002)
-    collection = client.get_or_create_collection("essays", embedding_function=openai_ef)
-
-    collection.add(
-        documents=[metadata_item["content"] for metadata_item in metadatas],
-        embeddings=embeddings,
-        metadatas=metadatas,
-        ids=[f"{metadata_item['paragraph_index']}_{metadata_item['segment_index']}" for metadata_item in metadatas]
-    )
-
+    print('分段成功')
+    return [seg for seg in segments if seg.strip()]
 
 @router.post("/upload")
-async def upload_and_process(file: UploadFile = File(...)):
+async def upload_and_store(
+    file: UploadFile = File(...),
+):
     try:
+        current = get_current_collection()
+        if not current:
+            raise HTTPException(status_code=400, detail="未设置当前集合")
+
+        client = chromadb.HttpClient(host="localhost", port=8002)
+        collection = client.get_collection(name=current,embedding_function=openai_ef)
+
         text = extract_text_from_pdf(file)
-        print("PDF 文本提取完成，字符数：", len(text))
+        segments = split_text(text)
+        ids = [f"{uuid.uuid4().hex}_{i}" for i in range(len(segments))]
 
-        chunks = split_text(text)
-        print("切分后段落数：", len(chunks))
+        collection.add(
+            ids=ids,
+            documents=segments,
+            metadatas=[{"source": file.filename}] * len(segments)
+        )
 
-        embeddings = get_embeddings(chunks)
-        print("嵌入获取成功，向量数：", len(embeddings))
-
-        metadatas = [{"content": chunk, "paragraph_index": i // 10, "segment_index": i} for i, chunk in enumerate(chunks)]
-        store_to_chroma(embeddings, metadatas)
-
-        return {"message": "上传处理成功", "segments": len(chunks)}
+        return {
+            "message": f"成功嵌入 {len(ids)} 个段落",
+            "segments": len(ids)
+        }
 
     except Exception as e:
         traceback.print_exc()

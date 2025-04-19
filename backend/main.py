@@ -4,7 +4,7 @@ import requests
 
 import os
 import jwt
-from fastapi import Depends, FastAPI, HTTPException, status, Request
+from fastapi import Depends, FastAPI, HTTPException, status, Request, Body
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jwt.exceptions import InvalidTokenError
 from pydantic import BaseModel
@@ -18,7 +18,7 @@ from fastapi.responses import StreamingResponse
 import json
 
 from fastapi.middleware.cors import CORSMiddleware
-from routers import upload, history, apply_collection
+from routers import upload, history, apply_collection, feedback
 
 import chromadb
 
@@ -233,19 +233,33 @@ async def upload_paper(req: PaperUploadRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"上传失败: {str(e)}")
 
-@app.post("/feedback/stream")
-async def proxy_qwen_stream(request: FeedbackRequest):
-    payload = request.dict()
+@app.post("/save_conversation")
+async def save_conversation(
+    current_user: Annotated[schemas.User, Depends(get_current_active_user)],
+    db: SessionDep,
+    messages: List[Dict[str, str]] = Body(...),  # 接收对话上下文
+    essay: str = Body(...),  # 接收章节内容
+   
+):
+    try:
+        # 保存章节内容到 essays 表
+        new_essay = crud.create_essay(db, schemas.EssayCreate(
+            text=essay,
+            user_id=current_user.id
+        ))
 
-    def stream_generator():
-        with requests.post("http://127.0.0.1:8001/chat/stream", json=payload, stream=True, timeout=100) as resp:
-            for line in resp.iter_lines():
-                if line:
-                    yield line + b"\n"
-                    print(f"Received line: {line}")
-    headers = {"Content-Type": "text/event-stream"}
-    return StreamingResponse(stream_generator(), media_type="text/event-stream", headers=headers)
+        # 保存对话上下文到 history 表
+        crud.create_history(db, schemas.HistoryCreate(
+            text=json.dumps(messages),  # 将 messages 转为 JSON 字符串存储
+            user_id=current_user.id
+        ))
+
+        return {"message": "保存成功", "essay_id": new_essay.id}
+    except Exception as e:
+        print(f"保存失败: {e}")
+        raise HTTPException(status_code=500, detail="保存失败")
 
 app.include_router(upload.router)
 app.include_router(history.router)
 app.include_router(apply_collection.router)
+app.include_router(feedback.router)

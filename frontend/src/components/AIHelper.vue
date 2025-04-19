@@ -1,8 +1,8 @@
 <template>
 
-  <!-- 新增搜索范围按钮 -->
+  <!-- 搜索范围按钮 -->
   <el-button type="success" icon="Search" @click="showCollectionDialog = true">
-    搜索范围
+    指定数据集
   </el-button>
 
   <!-- 搜索范围选择弹窗 -->
@@ -98,14 +98,14 @@
        <!--章节内容-->
         <div
             class="border rounded p-2 min-h-[100px]"
-            contenteditable="true"
+            :contenteditable="!section.isTypingEffect" 
             :ref="el => contentRefs[index] = el"
             @compositionstart="onCompositionStart"
             @compositionend="(e) => onCompositionEnd(e, index)"
             @input="(e) => onContentInput(e, index)"
+            @focus="onContentFocus(index)" 
             :innerHTML="section.renderedContent"
         ></div>
-
 
         <div class="text-right mt-2">
           <el-button type="primary" plain size="small" @click="sendFeedback(index)" :loading="section.generating">反馈</el-button>
@@ -119,11 +119,11 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
 import { Document, Packer, Paragraph, HeadingLevel, TextRun } from 'docx'
 import { saveAs } from 'file-saver'
 import axios from 'axios'
-
+import { ElButton, ElDialog, ElContainer, ElAside, ElMain, ElInput, ElMessage } from 'element-plus'
+import 'element-plus/dist/index.css'
 
 
 let isComposing = false
@@ -140,8 +140,13 @@ const onCompositionEnd = (e, index) => {
 
 const search = ref('')
 const docTitle = ref('')
-const sections = ref([{ title: '', content: '', renderedContent: '', generating: false }])
+const sections = ref([{ title: '', content: '', renderedContent: '', generating: false, isTypingEffect: false }])
+
+const onContentFocus = (index) => {
+  sections.value[index].isTypingEffect = false
+}
 const uploadDialogVisible = ref(false)
+const messages = ref([])
 
 //应用collection
 const applyCollection = async () => {
@@ -151,9 +156,11 @@ const applyCollection = async () => {
   }
 
   try {
-    const response = await axios.post('/api/apply_collection', {
-      collection: selectedCollection.value
-    });
+    // 用 FormData 构造 form 请求
+    const formData = new FormData();
+    formData.append('name', selectedCollection.value);
+
+    const response = await axios.post('/api/apply_collection', formData);
 
     ElMessage.success('集合应用成功');
     showCollectionDialog.value = false;
@@ -165,6 +172,7 @@ const applyCollection = async () => {
     console.error('Error applying collection:', error);
   }
 };
+
 
 
 //选择collection
@@ -231,39 +239,27 @@ const essayId = ref(1) // 当前编辑的论文 ID，需动态设置
 
 const saveConversation = async () => {
   const combinedText = sections.value.map(
-      section => `${section.title}\n${stripHTML(section.renderedContent || '')}`
+    section => `${section.title}\n${stripHTML(section.renderedContent || '')}`
   ).join('\n\n')
 
   try {
-    // 1. 保存 AI 生成的文本到 essay 表
-    const essayRes = await axios.post('/api/essay/', {
-      text: combinedText,
-
-    })
-    const newEssayId = essayRes.data.id
-
-    // 2. 保存用户输入到 history 表（可根据需要换成更具体的用户原始输入）
-    await axios.post('/api/history/', {
-      essay_id: newEssayId,
-      text: combinedText,
+    // 调用后端接口保存对话
+    const response = await axios.post('/api/save_conversation', {
+      messages: messages.value, // 保存对话上下文
+      essay: combinedText, // 保存章节内容
     })
 
     ElMessage.success('新对话已保存')
 
-    // 3. 更新当前 essayId
-    essayId.value = newEssayId
-
-    // 4. 清空输入框
+    // 清空输入框和对话上下文
     sections.value = [{ title: '', content: '', renderedContent: '', generating: false }]
-
-    // 5. 重新加载历史记录
-    fetchHistories()
+    messages.value = []
+    fetchHistories() // 刷新历史记录
   } catch (e) {
     console.error(e)
     ElMessage.error('保存失败')
   }
 }
-
 
 
 const documents = ref([
@@ -307,31 +303,25 @@ const sendFeedback = async (index) => {
   const section = sections.value[index]
   const userMessage = section.title + '\n' + stripHTML(section.renderedContent || '')
 
-  const messages = [
-    { role: 'user', content: userMessage }
-  ]
+  // 将用户输入的副本追加到对话上下文
+  messages.value.push({ role: 'user', content: userMessage }) // 存储字符串副本
 
   section.generating = true
+  section.isTypingEffect = true // 开始打字特效
 
   try {
-    // 1. 使用fetch代替axios，因为axios对SSE支持不好
-    const response = await fetch('/api/feedback/stream', {  // 注意没有尾随斜杠
+    const response = await fetch('/api/feedback/stream', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        messages: messages,
-        collection: selectedCollection.value || null
-      })
+        messages: [...messages.value], // 发送完整的对话上下文
+      }),
     })
 
-    // 2. 检查响应状态
-    if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`)
-    }
+    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`)
 
-    // 3. 处理流式响应
     const reader = response.body.getReader()
     const decoder = new TextDecoder('utf-8')
     let result = ''
@@ -361,13 +351,18 @@ const sendFeedback = async (index) => {
         }
       }
     }
+
+    // 将模型输出追加到对话上下文
+    messages.value.push({ role: 'assistant', content: result })
   } catch (e) {
     console.error('请求失败:', e)
     ElMessage.error(`反馈请求失败: ${e.message}`)
   } finally {
     section.generating = false
+    section.isTypingEffect = false
   }
 }
+
 
 const contentRefs = reactive([])
 
@@ -425,7 +420,7 @@ const typewriterEffect = async (index, text) => {
 
   const container = document.createElement('span')
   container.style.color = 'blue'
-  container.contentEditable = 'true'
+  container.contentEditable = 'false'
   container.setAttribute('ai', 'true')
 
   div.appendChild(container)
@@ -484,6 +479,11 @@ const customUpload = async (options) => {
   const formData = new FormData()
   formData.append('file', options.file)
 
+  // 加上选中的 collection 信息
+  if (selectedCollection.value) {
+    formData.append('collection', selectedCollection.value)
+  }
+
   try {
     const response = await axios.post('/api/upload/', formData, {
       headers: {
@@ -494,23 +494,20 @@ const customUpload = async (options) => {
     uploadDialogVisible.value = false
   } catch (error) {
     ElMessage.error('上传失败，请重试')
-    if (error.response) {
-      console.error('服务器响应错误：', error.response.data)
-    } else if (error.request) {
-      console.error('没有收到服务器响应：', error.request)
-    } else {
-      console.error('请求出错：', error.message)
-    }
   }
 }
 
 </script>
 
 <style scoped>
-/* 可选美化内容框 */
+/* 美化章节框 */
 [contenteditable="true"] {
   outline: none;
   white-space: pre-wrap;
   word-wrap: break-word;
+  border: 1px solid #dcdfe6; /* 添加边框 */
+  border-radius: 4px;
+  padding: 8px;
+  background-color: #f9f9f9;
 }
 </style>

@@ -4,6 +4,7 @@ import {reactive, ref} from 'vue'
 import type {FormInstance, FormRules} from 'element-plus'
 import {useRouter} from 'vue-router'
 import {useUserstore} from '@/store/user'
+import axios from 'axios'
 
 const userStore=useUserstore()
 const router = useRouter()
@@ -39,29 +40,58 @@ const rules = reactive<FormRules<typeof ruleForm>>({
 import {LoginApi} from "@/request/api";
 import {ElMessage} from 'element-plus'
 
-const submitForm = (formEl: FormInstance | undefined) => {
-  if (!formEl) return
-  formEl.validate(async (valid) => {
-    if (valid) {
-      try {
-        let res = await LoginApi({
-          username: ruleForm.userName,
-          password: ruleForm.password
-        })
-        console.log(res)
-        ElMessage.success('登陆成功')
-        userStore.token = res.access_token
-        userStore.userName=ruleForm.userName
-        await router.push({ name: 'IndexMain', params: { userName: ruleForm.userName } });
-      } catch (e) {
-        console.log(e)
-        ElMessage.error('登陆失败，请重新输入用户名和密码')
-      }
-    } else {
-      ElMessage.error('登陆失败，未输入用户名和密码')
-      return false
+const submitForm = async (formEl: FormInstance | undefined) => {
+  if (!formEl) return;
+
+  try {
+    // 1. 表单验证
+    const valid = await formEl.validate();
+    if (!valid) {
+      ElMessage.error('请输入用户名和密码');
+      return;
     }
-  })
+
+    // 2. 调用登录API
+    const res = await LoginApi({
+      username: ruleForm.userName,
+      password: ruleForm.password
+    });
+
+    // 3. 处理登录成功
+    if (res.access_token) {
+      ElMessage.success('登录成功');
+      console.log(res.access_token)
+
+      // 存储Token到本地存储和Pinia
+      localStorage.setItem('access_token', res.access_token);
+      userStore.token = res.access_token;
+      userStore.userName = ruleForm.userName;
+
+      // 设置axios全局授权头
+      axios.defaults.headers.common['Authorization'] = `Bearer ${res.access_token}`;
+
+      // 跳转到主页
+      await router.push({
+        name: 'IndexMain',
+        params: { userName: ruleForm.userName }
+      });
+    } else {
+      throw new Error('未获取到Token');
+    }
+  } catch (error: any) {
+    console.error('登录失败:', error);
+
+    // 更精确的错误提示
+    if (error.response?.status === 401) {
+      ElMessage.error('用户名或密码错误');
+    } else {
+      ElMessage.error(`登录失败: ${error.message || '未知错误'}`);
+    }
+
+    // 清空可能存储的旧Token
+    userStore.token = '';
+    localStorage.removeItem('access_token');
+  }
 }
 
 function jumpToRegister() {

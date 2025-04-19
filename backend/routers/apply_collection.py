@@ -1,69 +1,42 @@
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
-from contextvars import ContextVar
+from fastapi import APIRouter, HTTPException, Form
 import chromadb
-from typing import Optional
+from chromadb.utils import embedding_functions
+from chroma_client import set_current_collection, get_current_collection
+
+EMBEDDING_URL = "http://10.176.64.152:11435/v1"
+openai_ef = embedding_functions.OpenAIEmbeddingFunction(
+    api_key="API_KEY_IS_NOT_NEEDED",
+    api_base=EMBEDDING_URL,
+    model_name="bge-m3"
+)
 
 router = APIRouter()
 
-# 全局状态管理当前collection
-_current_collection: ContextVar[Optional[str]] = ContextVar('_current_collection', default=None)
-
-class ApplyCollectionRequest(BaseModel):
-    collection: str
 
 @router.post("/apply_collection")
-async def apply_collection(request: ApplyCollectionRequest):
+async def apply_collection(name: str = Form(...)):
     try:
         client = chromadb.HttpClient(host="localhost", port=8002)
-
-        # 1. 验证collection是否存在
-        collections = client.list_collections()
-        collection_names = [c.name for c in collections]
-
-        if request.collection not in collection_names:
-            raise HTTPException(status_code=404, detail="Collection not found")
-
-        # 2. 获取collection对象并验证
-        collection = client.get_collection(request.collection)
-
-        # 3. 设置当前活动collection（全局状态）
-        _current_collection.set(request.collection)
-
-        # 4. 返回成功响应（包含collection元数据）
-        return {
-            "status": "success",
-            "message": f"Collection '{request.collection}' activated",
-            "collection": request.collection,
-            "metadata": collection.metadata,
-            "count": collection.count()
-        }
-
-    except HTTPException:
-        raise  # 直接抛出已有的HTTP异常
+        collection = client.get_collection(name=name,embedding_function=openai_ef)  # 检查 collection 是否存在
+        set_current_collection(name)
+        return {"message": f"已设置当前集合为 {name}"}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=f"集合设置失败: {str(e)}")
+
 
 @router.get("/get_current_collection")
-async def get_current_collection():
-    current = _current_collection.get()
+async def get_current_collection_info():
+    current = get_current_collection()
     if current is None:
-        raise HTTPException(
-            status_code=404,
-            detail="No active collection set"
-        )
+        raise HTTPException(status_code=404, detail="No active collection set")
 
     try:
         client = chromadb.HttpClient(host="localhost", port=8002)
-        collection = client.get_collection(current)
+        collection = client.get_collection(name=current,embedding_function=openai_ef)
         return {
             "current_collection": current,
             "metadata": collection.metadata,
             "count": collection.count(),
-            "last_accessed": collection.last_access_time()
         }
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to verify collection: {str(e)}"
-        )
+        raise HTTPException(status_code=500, detail=f"获取集合失败: {str(e)}")
