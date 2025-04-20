@@ -8,12 +8,7 @@
   <!-- 搜索范围选择弹窗 -->
   <el-dialog title="选择参考文献范围" v-model="showCollectionDialog" width="30%">
     <el-select v-model="selectedCollection" placeholder="请选择文献集合">
-      <el-option
-          v-for="collection in collections"
-          :key="collection"
-          :label="collection"
-          :value="collection"
-      />
+      <el-option v-for="collection in collections" :key="collection" :label="collection" :value="collection" />
     </el-select>
     <template #footer>
       <el-button @click="showCollectionDialog = false">取消</el-button>
@@ -25,21 +20,21 @@
     <!-- 左侧导航栏 -->
     <el-aside width="250px" class="border-r px-4 py-2">
       <div>
-      <el-input placeholder="搜索文档标题" v-model="search" clearable size="small" class="mb-3" />
-      <div v-for="(doc, index) in documents" :key="index" class="mb-1">
-        <div class="font-bold text-blue-600 cursor-pointer" @click="toggleChapters(index)">
-          {{ index + 1 }}. {{ doc.title }}
-        </div>
-        <div v-if="doc.showChapters" class="ml-4 text-gray-600">
-          <div v-for="(chapter, idx) in doc.chapters" :key="idx" class="cursor-pointer hover:underline">
-            {{ chapter }}
+        <el-input placeholder="搜索文档标题" v-model="search" clearable size="small" class="mb-3" />
+        <div v-for="(doc, index) in documents" :key="index" class="mb-1">
+          <div class="font-bold text-blue-600 cursor-pointer" @click="toggleChapters(index)">
+            {{ index + 1 }}. {{ doc.title }}
+          </div>
+          <div v-if="doc.showChapters" class="ml-4 text-gray-600">
+            <div v-for="(chapter, idx) in doc.chapters" :key="idx" class="cursor-pointer hover:underline">
+              {{ chapter }}
+            </div>
           </div>
         </div>
       </div>
-      </div>
       <!--下半-->
       <div class="flex gap-2 mt-4">
-        <el-button type="primary" icon="Upload" @click="uploadDialogVisible=true" plain block>
+        <el-button type="primary" icon="Upload" @click="uploadDialogVisible = true" plain block>
           上传论文
         </el-button>
         <el-button type="info" @click="saveConversation" plain block>
@@ -49,12 +44,8 @@
 
       <div class="mt-6">
         <div class="text-sm font-bold mb-2">历史对话</div>
-        <div
-            v-for="item in historyList"
-            :key="item.id"
-            class="cursor-pointer text-gray-700 hover:text-blue-600 mb-1"
-            @click="loadHistory(item.id)"
-        >
+        <div v-for="item in historyList" :key="item.id" class="cursor-pointer text-gray-700 hover:text-blue-600 mb-1"
+          @click="loadHistory(item.id)">
           {{ item.preview }}
         </div>
       </div>
@@ -64,13 +55,7 @@
 
     <!--弹窗-->
     <el-dialog title="上传论文" v-model="uploadDialogVisible" width="30%">
-      <el-upload
-          class="upload-demo"
-          drag
-          action="#"
-          :http-request="customUpload"
-          multiple
-      >
+      <el-upload class="upload-demo" drag action="#" :http-request="customUpload" multiple>
         <i class="el-icon-upload"></i>
         <div class="el-upload__text">将文件拖拽到此处，或 <em>点击上传</em></div>
         <div class="el-upload__tip" slot="tip">支持 PDF/Word/文本文件</div>
@@ -87,66 +72,139 @@
         <el-button type="primary" @click="exportDoc">导出为 Word 文档</el-button>
       </div>
 
-      <div
-          v-for="(section, index) in sections"
-          :key="index"
-          class="border p-4 rounded-md shadow-sm mb-4"
-      >
-        <div class="text-gray-500 text-sm mb-2">章节标题</div>
-        <el-input v-model="section.title" placeholder="章节标题" class="mb-2" />
-
-       <!--章节内容-->
-        <div
-            class="border rounded p-2 min-h-[100px]"
-            :contenteditable="!section.isTypingEffect" 
-            :ref="el => contentRefs[index] = el"
-            @compositionstart="onCompositionStart"
-            @compositionend="(e) => onCompositionEnd(e, index)"
-            @input="(e) => onContentInput(e, index)"
-            @focus="onContentFocus(index)" 
-            :innerHTML="section.renderedContent"
-        ></div>
-
-        <div class="text-right mt-2">
-          <el-button type="primary" plain size="small" @click="sendFeedback(index)" :loading="section.generating">反馈</el-button>
-        </div>
-      </div>
-
-      <el-button type="success" icon="Plus" @click="addSection">添加章节</el-button>
+      <div v-for="(section, index) in sections" :key="index">
+      <SectionItem
+        :section="section"
+        :depth="0"
+        :index="index"
+        @add-sibling="addSiblingSection"
+        @add-child="addChildSection"
+        @send-feedback="sendFeedback"
+        @delete-section="deleteSection"
+      />
+    </div>
     </el-main>
   </el-container>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted} from 'vue'
 import { Document, Packer, Paragraph, HeadingLevel, TextRun } from 'docx'
 import { saveAs } from 'file-saver'
 import axios from 'axios'
 import { ElButton, ElDialog, ElContainer, ElAside, ElMain, ElInput, ElMessage } from 'element-plus'
 import 'element-plus/dist/index.css'
-
+import SectionItem from './SectionItem.vue'
 
 let isComposing = false
-
-const onCompositionStart = () => {
-  isComposing = true
-}
-
-const onCompositionEnd = (e, index) => {
-  isComposing = false
-  onContentInput(e, index)
-}
+const uploadDialogVisible = ref(false)
+const messages = ref([])
 
 
 const search = ref('')
 const docTitle = ref('')
-const sections = ref([{ title: '', content: '', renderedContent: '', generating: false, isTypingEffect: false }])
+const sections = ref([
+  {
+    title: '章节标题',
+    content: '',
+    renderedContent: '',
+    generating: false,
+    isTypingEffect: false,
+    subSections: [],
+  },
+])
 
-const onContentFocus = (index) => {
-  sections.value[index].isTypingEffect = false
+const deleteSection = (sectionToDelete) => {
+  const recursiveDelete = (sections) => {
+    const index = sections.findIndex(section => section === sectionToDelete)
+    if (index !== -1) {
+      sections.splice(index, 1) // 删除章节
+      return true
+    }
+    for (const section of sections) {
+      if (recursiveDelete(section.subSections)) {
+        return true
+      }
+    }
+    return false
+  }
+
+  if (recursiveDelete(sections.value)) {
+    ElMessage.success(`章节 "${sectionToDelete.title}" 已删除`)
+  } else {
+    ElMessage.error('删除章节失败')
+  }
 }
-const uploadDialogVisible = ref(false)
-const messages = ref([])
+
+const getSectionDepth = (section, depth = 0, sectionsList = sections.value) => {
+  for (const item of sectionsList) {
+    if (item === section) {
+      return depth
+    }
+    const foundDepth = getSectionDepth(section, depth + 1, item.subSections)
+    if (foundDepth !== -1) {
+      return foundDepth
+    }
+  }
+  return -1 // 未找到章节
+}
+
+// 查找章节的父级章节
+const findParentSection = (section, parent = null, sectionsList = sections.value) => {
+  for (const item of sectionsList) {
+    if (item === section) {
+      console.log(`找到父章节：${parent ? parent.title : '顶层章节'}`)
+      return parent || { subSections: sections.value }
+    }
+    if (item.subSections && item.subSections.length > 0) {
+      const found = findParentSection(section, item, item.subSections)
+      if (found) return found
+    }
+  }
+  console.warn(`未找到父章节，当前章节：${section.title}`)
+  return null
+}
+
+const addSiblingSection = (section) => {
+  const parent = findParentSection(section)
+  if (!parent) {
+    console.warn('未找到父章节，无法添加同级章节')
+    return
+  }
+
+  const index = parent.subSections.indexOf(section)
+  if (index === -1) {
+    console.warn('未找到当前章节在父章节中的索引')
+    return
+  }
+
+  parent.subSections.splice(index + 1, 0, {
+    title: '',
+    content: '',
+    renderedContent: '',
+    generating: false,
+    isTypingEffect: false,
+    subSections: [],
+  })
+
+  console.log(`添加同级章节成功，当前章节层级：${getSectionDepth(section)}`)
+}
+
+const addChildSection = (section) => {
+  console.log(`接收到添加子章节事件，当前章节：${section.title}`)
+  section.subSections.push({
+    title: '',
+    content: '',
+    renderedContent: '',
+    generating: false,
+    isTypingEffect: false,
+    subSections: [],
+  })
+
+  const depth = getSectionDepth(section) + 1
+  console.log(`添加子章节成功，当前章节层级：${depth}`)
+}
+
 
 //应用collection
 const applyCollection = async () => {
@@ -274,166 +332,6 @@ const toggleChapters = (index) => {
   documents.value[index].showChapters = !documents.value[index].showChapters
 }
 
-const addSection = () => {
-  sections.value.push({ title: '', content: '', renderedContent: '', generating: false })
-}
-
-//渲染输入内容
-const onContentInput = (e, index) => {
-  if (isComposing) return
-
-  const div = e.target
-
-  // 👉 1. 记录光标位置
-  const caretPos = saveCaret(div)
-
-  // 👉 2. 克隆后去掉 AI span，再保存内容
-  const clone = div.cloneNode(true)
-  clone.querySelectorAll('span[ai]').forEach(span => span.remove())
-
-  sections.value[index].renderedContent = div.innerHTML
-  sections.value[index].content = clone.innerHTML
-
-  // 👉 3. 恢复光标
-  restoreCaret(div, caretPos)
-}
-
-
-const sendFeedback = async (index) => {
-  const section = sections.value[index]
-  const userMessage = section.title + '\n' + stripHTML(section.renderedContent || '')
-
-  // 将用户输入的副本追加到对话上下文
-  messages.value.push({ role: 'user', content: userMessage }) // 存储字符串副本
-
-  section.generating = true
-  section.isTypingEffect = true // 开始打字特效
-
-  try {
-    const response = await fetch('/api/feedback/stream', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        messages: [...messages.value], // 发送完整的对话上下文
-      }),
-    })
-
-    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`)
-
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder('utf-8')
-    let result = ''
-
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-
-      const chunk = decoder.decode(value)
-      const lines = chunk.split('\n')
-
-      for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          const dataStr = line.substring(6).trim()
-          if (dataStr === '[DONE]') continue
-
-          try {
-            const data = JSON.parse(dataStr)
-            const token = data.choices?.[0]?.delta?.content || ''
-            if (token) {
-              await typewriterEffect(index, token)
-              result += token
-            }
-          } catch (e) {
-            console.error('解析错误:', e)
-          }
-        }
-      }
-    }
-
-    // 将模型输出追加到对话上下文
-    messages.value.push({ role: 'assistant', content: result })
-  } catch (e) {
-    console.error('请求失败:', e)
-    ElMessage.error(`反馈请求失败: ${e.message}`)
-  } finally {
-    section.generating = false
-    section.isTypingEffect = false
-  }
-}
-
-
-const contentRefs = reactive([])
-
-//防止光标移到开头
-// 保存光标位置
-const saveCaret = (el) => {
-  const selection = window.getSelection()
-  if (!selection || selection.rangeCount === 0) return null
-
-  const range = selection.getRangeAt(0)
-  const preSelectionRange = range.cloneRange()
-  preSelectionRange.selectNodeContents(el)
-  preSelectionRange.setEnd(range.startContainer, range.startOffset)
-
-  const start = preSelectionRange.toString().length
-  return start
-}
-
-// 恢复光标位置
-const restoreCaret = (el, pos) => {
-  const selection = window.getSelection()
-  if (!selection) return
-
-  const range = document.createRange()
-  let charIndex = 0, nodeStack = [el], node, foundStart = false
-
-  while ((node = nodeStack.pop()) && !foundStart) {
-    if (node.nodeType === 3) {
-      const nextCharIndex = charIndex + node.length
-      if (!foundStart && pos >= charIndex && pos <= nextCharIndex) {
-        range.setStart(node, pos - charIndex)
-        range.collapse(true)
-        foundStart = true
-      }
-      charIndex = nextCharIndex
-    } else {
-      let i = node.childNodes.length
-      while (i--) {
-        nodeStack.push(node.childNodes[i])
-      }
-    }
-  }
-
-  if (foundStart) {
-    selection.removeAllRanges()
-    selection.addRange(range)
-  }
-}
-
-
-//打字特效
-const typewriterEffect = async (index, text) => {
-  const section = sections.value[index]
-  const div = contentRefs[index]
-
-  const container = document.createElement('span')
-  container.style.color = 'blue'
-  container.contentEditable = 'false'
-  container.setAttribute('ai', 'true')
-
-  div.appendChild(container)
-
-  for (let i = 0; i < text.length; i++) {
-    container.innerHTML += text[i]
-    await new Promise(resolve => setTimeout(resolve, 20))
-  }
-
-  section.renderedContent = div.innerHTML
-}
-
-
 const stripHTML = (html) => {
   const div = document.createElement('div')
   div.innerHTML = html
@@ -453,13 +351,13 @@ const exportDoc = async () => {
   sections.value.forEach((section, idx) => {
     if (section.title || section.renderedContent) {
       children.push(
-          new Paragraph({
-            text: `${idx + 1}. ${section.title}`,
-            heading: HeadingLevel.HEADING_2,
-          }),
-          new Paragraph({
-            children: [new TextRun(stripHTML(section.renderedContent || ''))],
-          })
+        new Paragraph({
+          text: `${idx + 1}. ${section.title}`,
+          heading: HeadingLevel.HEADING_2,
+        }),
+        new Paragraph({
+          children: [new TextRun(stripHTML(section.renderedContent || ''))],
+        })
       )
     }
   })
@@ -505,9 +403,11 @@ const customUpload = async (options) => {
   outline: none;
   white-space: pre-wrap;
   word-wrap: break-word;
-  border: 1px solid #dcdfe6; /* 添加边框 */
+  border: 1px solid #dcdfe6;
+  /* 添加边框 */
   border-radius: 4px;
   padding: 8px;
   background-color: #f9f9f9;
 }
+
 </style>

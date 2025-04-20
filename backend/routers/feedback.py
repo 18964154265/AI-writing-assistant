@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, HTTPException
 from chroma_client import get_current_collection
 from typing import List, Optional
 from pydantic import BaseModel
@@ -7,6 +7,7 @@ import requests
 import json
 import chromadb
 import chromadb.utils.embedding_functions as embedding_functions
+
 
 router = APIRouter()
 
