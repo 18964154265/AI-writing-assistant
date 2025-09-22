@@ -72,8 +72,10 @@
         <el-button type="primary" @click="exportDoc">导出为 Word 文档</el-button>
       </div>
 
-      <div v-for="(section, index) in sections" :key="index">
+     
       <SectionItem
+        v-for="(section, index) in sections" 
+        :key="index"
         :section="section"
         :depth="0"
         :index="index"
@@ -82,7 +84,7 @@
         @send-feedback="sendFeedback"
         @delete-section="deleteSection"
       />
-    </div>
+
     </el-main>
   </el-container>
 </template>
