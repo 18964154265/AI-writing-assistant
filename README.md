@@ -1,34 +1,114 @@
-用户手册
+# AI Writing Assistant
 
-## 本文档用于说明部署方式
+基于大模型与 RAG 的论文写作助手：上传 PDF 论文作为参考文献，按多级章节结构交互式撰写内容，支持流式输出与导出 Word。
 
-### 一. 部署准备
+---
 
-Windows 10或 11
+## 功能特性
 
-python3.12环境，conda管理
+- **文献管理**：上传 PDF 论文，自动提取文本并存入 Chroma 向量库，支持多数据集（按学科/主题划分）
+- **RAG 检索**：选定数据集后，根据提示词检索最相关段落，在参考文献基础上生成内容
+- **多级章节**：文档标题 + 多级章节（左子右兄弟树结构），支持增删与层级编辑
+- **流式对话**：与 AI 多轮对话，流式打字效果，可原地编辑后再次反馈
+- **历史与导出**：对话可保存为历史记录并写入关系库，支持导出为 Word 到本地
+- **用户系统**：注册、登录、JWT 认证、个人主页与历史列表
 
-nodejs解释器
+---
 
-mysql数据库
+## 技术栈
 
-### 二. 部署方式
+| 层级     | 技术 |
+|----------|------|
+| 前端     | Vue 3 + TypeScript + Vite + Element Plus + Pinia + Vue Router |
+| 业务后端 | FastAPI + SQLAlchemy + MySQL（或 SQLite）+ JWT |
+| 算法后端 | FastAPI + OpenAI 兼容 API（如 Kimi/千问等） |
+| 向量库   | Chroma（词向量嵌入 + 检索） |
+| 文档导出 | docx + file-saver |
 
-创建一个mysql数据库，设置数据库名字和密码，将其替换backend/database.py中的user：password以及your_database_name
+---
 
-首先进入backend,backend_algo,frontend,安装python依赖项以及nodejs和vue的依赖项，依照readme.md即可
+## 项目结构
 
-然后运行代码，一共需要开启4个powershell终端，分别运行 
+```
+AI-writing-assistant/
+├── frontend/          # Vue 3 前端
+│   ├── src/
+│   │   ├── components/   # AIHelper、SectionItem、AsideNavBar 等
+│   │   ├── pages/       # Index、Login、Register、Test
+│   │   ├── request/     # API、axios 封装
+│   │   ├── router/
+│   │   └── store/
+│   └── package.json
+├── backend/           # 业务层：用户、上传、历史、反馈转发
+│   ├── routers/       # upload, history, apply_collection, feedback
+│   ├── utils/         # chroma_utils, embedding_utils, pdf_utils
+│   ├── main.py
+│   ├── database.py
+│   ├── models.py
+│   ├── crud.py
+│   └── requirements.txt
+├── backend_algo/      # 算法层：大模型 chat / chat/stream
+│   ├── main.py
+│   ├── extract.py
+│   └── requirements.txt
+├── pdfs/              # 示例 PDF（可选）
+├── Algorithm.md       # 算法/实验说明
+└── README.md
+```
 
-业务层后端
+---
+
+## 环境要求
+
+- **系统**：Windows 10/11（或 Linux/macOS）
+- **Python**：3.12（推荐使用 Conda 管理）
+- **Node.js**：用于前端构建与开发
+- **数据库**：MySQL（或使用 backend 自带的 SQLite）
+- **Chroma**：向量数据库（随算法层一起启动）
+
+---
+
+## 快速开始
+
+### 1. 数据库配置
+
+若使用 MySQL，请先创建数据库，并修改 `backend/database.py` 中的连接信息（`user`、`password`、`your_database_name`）。若使用 SQLite，无需额外配置。
+
+### 2. 安装依赖
+
+**Python（业务层 + 算法层）：**
+
+```bash
+conda create -n fastapi python=3.12
+conda activate fastapi
+
+# 业务层
+cd backend
+pip install -r requirements.txt
+
+# 算法层（与 Chroma、OpenAI 等）
+cd ../backend_algo
+pip install -r requirements.txt
+```
+
+**前端：**
+
+```bash
+cd frontend
+npm install
+```
+
+### 3. 启动服务（需 4 个终端）
+
+**终端 1 - 业务层后端（端口 8080）：**
 
 ```bash
 conda activate fastapi
 cd backend
-uvicorn main:app --port  8080
+uvicorn main:app --port 8080
 ```
 
-算法层后端
+**终端 2 - 算法层后端（端口 8001）：**
 
 ```bash
 conda activate fastapi
@@ -36,7 +116,7 @@ cd backend_algo
 uvicorn main:app --port 8001
 ```
 
-chroma向量数据库
+**终端 3 - Chroma 向量库（端口 8002）：**
 
 ```bash
 conda activate fastapi
@@ -44,63 +124,53 @@ cd backend_algo
 chroma run --path ./data_vector_db --port 8002
 ```
 
-其中data_vector_db名字可以修改，其余端口不得修改
+`data_vector_db` 为向量数据目录名，可改；**端口 8080 / 8001 / 8002 需与前端/后端配置一致，请勿随意修改。**
 
-前端网页
+**终端 4 - 前端：**
 
 ```bash
-conda activate fastapi
 cd frontend
-npm install
 npm run dev
 ```
 
-运行前端网页时会在日志中提示网页地址，ctrl+左击鼠标可打开网页，进行注册，登录后即可使用，使用流程为：选定数据集，作为搜索/上传论文的范围，从本地上传论文，输入文档标题，章节标题，可构造多级章节，输入提示词，点击反馈，等待ai回复，可原地交互式编辑并再次反馈，最后点击新对话，即可将对话历史和论文存入关系数据库，此时点击导出可以导出为word到本地。
+控制台会输出本地访问地址（如 `http://localhost:5173`），在浏览器中打开即可。注册、登录后即可使用。
 
-选定数据集是为用户指定文献范围用的，可以将不同学科的论文上传到不同的数据集中，数据集在暴露在localhost:8002的chroma向量数据库中。每次选定数据集后，在用户发送提示词给ai时，会先在后端使用chroma向量数据库的query方法retrieval搜索最相关数据，打包发送给ai，以便ai在参考文献基础上进行作答。
+---
 
+## 使用流程简述
 
+1. **选定数据集**：在「指定数据集」中选择文献集合，作为后续检索与写作的参考文献范围。
+2. **上传论文**：从本地上传 PDF，填写文档标题；系统会提取文本、做向量嵌入并写入 Chroma。
+3. **编辑结构**：输入文档标题与章节标题，可构造多级章节（树形结构）。
+4. **撰写与对话**：输入提示词，点击「反馈」，等待 AI 流式回复；可原地编辑内容后再次反馈，实现多轮对话。
+5. **保存与导出**：点击「新对话」将当前对话与论文信息写入关系数据库；在历史中可「导出」为 Word 到本地。
 
-### 三. 开发文档
+---
 
-如果想要了解项目结构，下面作简单说明
+## 开发说明
 
-关系数据库中有三个表，用户表，论文表和历史记录表，其中论文表和历史记录表均有用户id这一外键来对应其创作者。后续将引入templates模板表。
+- **关系库表**：用户表、论文表、历史记录表（论文与历史均通过用户 ID 关联）。后续可扩展模板表等。
+- **主要接口**（业务层）  
+  - 用户：登录、注册、认证、个人信息  
+  - 上传：PDF 解析、Chroma 嵌入与入库  
+  - 历史与论文：生成、列表、导出  
+  - 对话：`feedback/stream` 转发算法层流式输出  
+  - 文献范围：选择/应用 Chroma collection
+- **前端**：`AsideNavBar` 侧边栏；`AIHelper` 管理论文树与对话；`SectionItem` 为树节点组件；多轮对话用 `messages` 数组 + 后端滑动窗口截断控制长度；打字效果与光标由 `typewrittereffect` 等函数处理。
 
-后端提供了业务函数接口，分别在backend/routers下以及backend/main.py中，后端算法提供了算法函数接口，目前只有chat和chat/stream作为ai聊天接口，但没有直接与前端通信，而是由业务层后端feedback/stream接口转发。backend/utils放了一些辅助函数，使得代码设计符合封装性原则
+更多细节见各子目录内 `README.md`（如 `backend/README.md`、`backend_algo/README.md`）。
 
-后端的主要接口分别有：
+---
 
-​	1.user相关，用于登录注册，认证，查看个人信息等
+## 测试与已知问题
 
-​	2.上传论文接口，它实现了将用户上传的pdf提取纯文本，发给chroma，作词向量嵌入的功能
+- **测试**：上传《复旦大学保研白皮书》等 PDF，按「保研注意事项」「保研关键时间节点」等子章节写作，输出能正确引用文献；删除子章节（含递归删除）、导出 Word、历史与论文入库均验证通过。
+- **已知问题**  
+  1. 刷新页面后需重新登录（认证状态未持久化到 localStorage/sessionStorage 等）。  
+  2. 上传论文耗时较长，后续可考虑异步任务与进度提示。
 
-​	3.生成历史记录、论文
+---
 
-​	4.与模型聊天feedback/stream
+## 许可证
 
-​	5.选择文献范围
-
-前端的组件结构：
-
-​	pages定义了若干页面，components中的asidenavbar为侧边导航栏的内容，其中主要有：profile为个人主页的用户信息，Aihelper为论文写作助手页面。
-
-​	由于要实现多级标题，我采用多叉树的左子女右兄弟二叉树结构来实现，sectionitem定义了该论文树的单个节点，作为子组件导入父组件aihelper中，aihelper则管理整棵论文树的状态。
-
-​	为实现打字特效，定义了一系列函数，包括oncontentinput,oncompositionstart,oncompositionend,oncontentfocus,savecaret,restorecaret,typewrittereffect等，为实现模型输出的打字特效定义了typewrittereffect，但是会出现用户输入时光标跳转到开头的问题，因此我区分了用户输入状态和ai反馈状态，对光标位置进行管理。
-
-​	为实现多轮对话，我将messages设置为一个数组，每次用户的输入和模型的回答会被加入其中，在下一次用户反馈时一并发送给后端feedback/stream,在后端定义了truncate函数，设置了上下文滑动窗口来限制最大长度。
-
-
-
-### 测试
-
-​	基础功能均实现，在我的essays论文中我上传了一篇《复旦大学保研白皮书》，然后让它就保研注意事项和保研关键时间节点为两个子章节进行写作，输出内容没有跑题并且正确引用文献内容。删除子章节的递归删除也正确实现，并且不允许删除根章节。导出功能良好，上传历史和论文也都能正常工作，并且我已用mysql CommandLineClient进行检查，将历史和论文正确存入关系数据库中。
-
-    上面是pj0.5的内容，现作补充：在algo_opt目录下，有prompts.json为提示词，分别输入基准模型和实验提供的千问模型，由于我使用的是kimi的api进行问答数据构建，因此基准数据命名为kimi_outputs和kimi_output_ref，前者是模型生成的论文，后者是参考文献列表。
-
-
-
-### 调试
-
-​	目前有一些小问题未修复：1.刷新后用户需要重新认证。2.上传论文较慢
+见项目根目录 [LICENSE](LICENSE) 文件。
